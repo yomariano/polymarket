@@ -10,6 +10,8 @@
     "paper": "ts-node src/paper-trade.ts",
     "latency": "ts-node src/test-latency.ts",
     "single": "ts-node src/index.ts --single",
+    "cross": "ts-node src/cross-platform-scan.ts",
+    "cross:continuous": "ts-node src/cross-platform-scan.ts --continuous",
     "watch": "tsc -w"
   },
   "keywords": [
