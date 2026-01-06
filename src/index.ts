@@ -1,34 +1,38 @@
 import { PolymarketClient } from './api/polymarket';
-import { ArbitrageDetector } from './strategies/arbitrage';
 import { Trader } from './api/trader';
+import { StrategyOrchestrator } from './strategies/orchestrator';
 import { config, validateConfig } from './config';
 import { logger } from './utils/logger';
 import { LatencyMonitor, findOptimalRegion } from './utils/latency';
-import { TimingAnalyzer, getOptimalParallelism } from './strategies/timing';
-import { ArbitrageOpportunity, Market } from './types';
+import { TimingAnalyzer } from './strategies/timing';
+import { ArbitrageOpportunity } from './types';
 
 class ArbitrageBot {
   private client: PolymarketClient;
-  private detector: ArbitrageDetector;
   private trader: Trader;
+  private orchestrator: StrategyOrchestrator;
   private latencyMonitor: LatencyMonitor;
   private timingAnalyzer: TimingAnalyzer;
   private isRunning: boolean = false;
-  private marketsCache: Market[] = [];
-  private lastCacheUpdate: Date = new Date(0);
-  private cacheLifetimeMs: number = 60000; // 1 minute
-  private scanCount: number = 0;
 
   constructor() {
     this.client = new PolymarketClient();
-    this.detector = new ArbitrageDetector();
     this.trader = new Trader();
+    this.orchestrator = new StrategyOrchestrator(this.client, {
+      enableWebSocket: process.env.ENABLE_WEBSOCKET !== 'false',
+      parallelMarketScans: parseInt(process.env.PARALLEL_SCANS || '10', 10),
+      strategyParallelism: true,
+      rateLimit: parseInt(process.env.RATE_LIMIT || '20', 10),
+    });
     this.latencyMonitor = new LatencyMonitor();
     this.timingAnalyzer = new TimingAnalyzer();
   }
 
   async initialize(): Promise<void> {
-    logger.info('Initializing Polymarket Arbitrage Bot...');
+    logger.info('='.repeat(60));
+    logger.info('Polymarket Arbitrage Bot - Parallel Edition');
+    logger.info('='.repeat(60));
+
     validateConfig();
 
     logger.info('Configuration:', {
@@ -42,106 +46,70 @@ class ArbitrageBot {
     // Measure initial latency
     logger.info('Measuring connection latency...');
     for (let i = 0; i < 5; i++) {
-      const metric = await this.latencyMonitor.measureLatency();
-      logger.debug(`Latency sample ${i + 1}: ${metric.total}ms`);
+      try {
+        const metric = await this.latencyMonitor.measureLatency();
+        logger.debug(`Latency sample ${i + 1}: ${metric.total}ms`);
+      } catch (error) {
+        logger.warn(`Latency measurement ${i + 1} failed`);
+      }
     }
     this.latencyMonitor.logStats();
 
-    // Optional: Find optimal AWS region for hosting
+    // Optional: Find optimal AWS region
     if (process.env.CHECK_REGIONS === 'true') {
       await findOptimalRegion();
     }
 
+    // Initialize orchestrator (loads markets, connects WebSocket)
+    await this.orchestrator.initialize();
+
+    // Setup opportunity handler
+    this.orchestrator.on('opportunities', (opportunities: ArbitrageOpportunity[]) => {
+      this.handleOpportunities(opportunities);
+    });
+
     if (config.dryRun) {
       logger.warn('Running in DRY RUN mode - no real trades will be executed');
     }
+
+    // Log active strategies
+    const strategies = this.orchestrator.getStrategies();
+    logger.info('Active strategies:');
+    strategies.forEach(s => {
+      logger.info(`  - ${s.getName()} (priority: ${s.getPriority()}, enabled: ${s.isEnabled()})`);
+    });
   }
 
-  async refreshMarketsCache(): Promise<void> {
-    const now = new Date();
-    if (now.getTime() - this.lastCacheUpdate.getTime() > this.cacheLifetimeMs) {
-      logger.debug('Refreshing markets cache...');
-      this.marketsCache = await this.client.getActiveMarkets();
-      this.lastCacheUpdate = now;
-      logger.info(`Cached ${this.marketsCache.length} active markets`);
-    }
-  }
-
-  async scanForOpportunities(): Promise<ArbitrageOpportunity[]> {
-    const opportunities: ArbitrageOpportunity[] = [];
-
-    await this.refreshMarketsCache();
-
-    for (const market of this.marketsCache) {
-      try {
-        const prices = await this.client.getMarketPrices(market);
-        const marketOpportunities = this.detector.analyzeMarket(market, prices);
-
-        for (const opp of marketOpportunities) {
-          logger.opportunity(
-            `Market: ${market.question}\n${opp.description}`,
-            opp.expectedProfit,
-            opp.profitPercentage
-          );
-          opportunities.push(opp);
-        }
-
-        // Rate limiting between market scans
-        await this.sleep(50);
-      } catch (error) {
-        logger.debug(`Error scanning market ${market.id}: ${error}`);
-      }
-    }
-
-    return opportunities;
-  }
-
-  async executeOpportunities(opportunities: ArbitrageOpportunity[]): Promise<void> {
-    for (const opp of opportunities) {
-      const positionSize = this.detector.calculatePositionSize(opp);
-
-      if (positionSize > 0) {
-        logger.info(`Attempting to execute arbitrage with position size: ${positionSize}`);
-        await this.trader.executeArbitrage(opp, positionSize);
-      }
-    }
-  }
-
-  async runOnce(): Promise<void> {
-    this.scanCount++;
-    logger.info(`Scan #${this.scanCount} - Scanning for arbitrage opportunities...`);
-    const startTime = Date.now();
-
-    // Measure latency each scan
-    await this.latencyMonitor.measureLatency();
+  private async handleOpportunities(opportunities: ArbitrageOpportunity[]): Promise<void> {
     const currentLatency = this.latencyMonitor.getAverageLatency();
 
-    const opportunities = await this.scanForOpportunities();
-
-    // Filter opportunities based on timing analysis
-    const viableOpportunities = opportunities.filter(opp => {
+    for (const opp of opportunities) {
       const priceAge = Date.now() - opp.timestamp.getTime();
       const decision = this.timingAnalyzer.shouldAttemptTrade(
         priceAge,
         opp.expectedProfit,
         currentLatency
       );
+
       if (!decision.attempt) {
         logger.debug(`Skipping opportunity: ${decision.reason}`);
+        continue;
       }
-      return decision.attempt;
-    });
 
-    const scanTime = Date.now() - startTime;
-    logger.info(`Scan completed in ${scanTime}ms. Found ${opportunities.length} opportunities (${viableOpportunities.length} viable).`);
+      // Calculate position size
+      const positionMultiplier = this.timingAnalyzer.getPositionSizeMultiplier(priceAge, currentLatency);
+      const positionSize = Math.floor(config.maxPositionSize * positionMultiplier);
 
-    // Log latency stats every 10 scans
-    if (this.scanCount % 10 === 0) {
-      this.latencyMonitor.logStats();
-    }
+      if (positionSize > 0) {
+        logger.info(`Executing: ${opp.description}`);
+        logger.info(`Position size: ${positionSize} (${(positionMultiplier * 100).toFixed(0)}% of max)`);
 
-    if (viableOpportunities.length > 0) {
-      await this.executeOpportunities(viableOpportunities);
+        try {
+          await this.trader.executeArbitrage(opp, positionSize);
+        } catch (error) {
+          logger.error('Trade execution failed:', error);
+        }
+      }
     }
   }
 
@@ -149,31 +117,72 @@ class ArbitrageBot {
     await this.initialize();
     this.isRunning = true;
 
+    logger.info('');
     logger.info('Bot started. Press Ctrl+C to stop.');
+    logger.info('');
 
-    while (this.isRunning) {
-      try {
-        await this.runOnce();
-      } catch (error) {
-        logger.error('Error in scan cycle', error);
-      }
-
-      await this.sleep(config.scanIntervalMs);
-    }
+    // Run orchestrator in continuous mode
+    await this.orchestrator.runContinuous(config.scanIntervalMs);
   }
 
   stop(): void {
     logger.info('Stopping bot...');
     this.isRunning = false;
+    this.orchestrator.stop();
+  }
+}
+
+// Single scan mode for testing
+async function runSingleScan(): Promise<void> {
+  logger.info('Running single scan...');
+
+  const client = new PolymarketClient();
+  const orchestrator = new StrategyOrchestrator(client, {
+    enableWebSocket: false,
+    parallelMarketScans: 5,
+  });
+
+  await orchestrator.initialize();
+  const { results, allOpportunities, totalTimeMs } = await orchestrator.runAllStrategies();
+
+  logger.info('');
+  logger.info('=== Scan Results ===');
+  logger.info(`Total time: ${totalTimeMs}ms`);
+  logger.info(`Opportunities found: ${allOpportunities.length}`);
+  logger.info('');
+
+  results.forEach(result => {
+    logger.info(`Strategy: ${result.strategyName}`);
+    logger.info(`  Markets scanned: ${result.marketsScanned}`);
+    logger.info(`  Scan time: ${result.scanTimeMs}ms`);
+    logger.info(`  Opportunities: ${result.opportunities.length}`);
+    if (result.errors.length > 0) {
+      logger.info(`  Errors: ${result.errors.length}`);
+    }
+  });
+
+  if (allOpportunities.length > 0) {
+    logger.info('');
+    logger.info('=== Top Opportunities ===');
+    allOpportunities.slice(0, 5).forEach((opp, i) => {
+      logger.info(`${i + 1}. [${opp.type}] ${opp.market.question}`);
+      logger.info(`   ${opp.description}`);
+      logger.info(`   Profit: $${opp.expectedProfit.toFixed(4)} (${opp.profitPercentage.toFixed(2)}%)`);
+    });
   }
 
-  private sleep(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
-  }
+  orchestrator.stop();
 }
 
 // Main entry point
 async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+
+  if (args.includes('--single') || args.includes('-s')) {
+    await runSingleScan();
+    return;
+  }
+
   const bot = new ArbitrageBot();
 
   // Handle graceful shutdown
