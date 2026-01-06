@@ -1,7 +1,7 @@
 import { NormalizedMarket, MarketMatch, CrossPlatformOpportunity, Platform } from '../types/platforms';
 import { MarketMatcher } from './market-matcher';
 import { KalshiClient } from '../api/platforms/kalshi';
-import { PredictItClient } from '../api/platforms/predictit';
+import { MyriadClient } from '../api/platforms/myriad';
 import { PolymarketNormalizedClient } from '../api/platforms/polymarket-normalized';
 import { logger } from '../utils/logger';
 
@@ -12,10 +12,44 @@ interface CrossPlatformConfig {
 }
 
 const DEFAULT_CONFIG: CrossPlatformConfig = {
-  minPriceDiscrepancy: 0.03,    // 3 cents / 3%
-  minConfidence: 0.6,
-  platforms: ['polymarket', 'kalshi', 'predictit'],
+  minPriceDiscrepancy: 0.05,    // 5 cents / 5%
+  minConfidence: 0.7,           // Higher confidence threshold
+  platforms: ['polymarket', 'kalshi', 'myriad'],
 };
+
+/**
+ * Platform fee structures (as of Jan 2026)
+ *
+ * Polymarket: ~0% for most markets (0.01% on US regulated)
+ * Kalshi: 0.07 × P × (1-P) where P is price (max ~1.75% at P=0.50)
+ * Myriad: ~3% on buys/sells + 1% dev fee
+ */
+const PLATFORM_FEES: Record<Platform, number> = {
+  // Polymarket: ~0% for most markets, 0.1% conservative estimate
+  polymarket: 0.001,
+  // Kalshi: Uses variable fee, we use average ~1% estimate
+  // Actual formula: 0.07 × P × (1-P), max 1.75% at P=0.50
+  kalshi: 0.01,
+  // Myriad: ~3% trading + 1% dev = 4%
+  myriad: 0.04,
+};
+
+// Kalshi variable fee multiplier for precise calculation
+const KALSHI_FEE_MULTIPLIER = 0.07;
+
+/**
+ * Calculate trading fee for a platform at a given price
+ */
+function calculateFee(platform: Platform, price: number): number {
+  if (platform === 'kalshi') {
+    // Kalshi uses variable fee: 0.07 × P × (1-P)
+    // Max at P=0.50: 0.07 × 0.5 × 0.5 = 0.0175 (1.75%)
+    return KALSHI_FEE_MULTIPLIER * price * (1 - price);
+  }
+
+  // For polymarket and myriad, use flat fee
+  return PLATFORM_FEES[platform] || 0.02;
+}
 
 export class CrossPlatformArbitrage {
   private config: CrossPlatformConfig;
@@ -33,8 +67,8 @@ export class CrossPlatformArbitrage {
     if (this.config.platforms.includes('kalshi')) {
       this.clients.set('kalshi', new KalshiClient());
     }
-    if (this.config.platforms.includes('predictit')) {
-      this.clients.set('predictit', new PredictItClient());
+    if (this.config.platforms.includes('myriad')) {
+      this.clients.set('myriad', new MyriadClient());
     }
   }
 
@@ -92,10 +126,32 @@ export class CrossPlatformArbitrage {
       }
     }
 
-    // Sort by profit potential
-    opportunities.sort((a, b) => b.potentialProfit - a.potentialProfit);
+    // Deduplicate based on question text similarity (not just IDs)
+    const deduped = this.deduplicateOpportunities(opportunities);
 
-    return opportunities;
+    // Sort by profit potential
+    deduped.sort((a, b) => b.potentialProfit - a.potentialProfit);
+
+    return deduped;
+  }
+
+  /**
+   * Deduplicate opportunities based on question text similarity and price
+   */
+  private deduplicateOpportunities(opportunities: CrossPlatformOpportunity[]): CrossPlatformOpportunity[] {
+    const seen = new Set<string>();
+    return opportunities.filter(opp => {
+      // Create a key based on normalized question, platforms, type, and rounded price
+      // Use only the first question (the one we'd buy from) to group similar matches
+      const q1 = opp.market1.question.toLowerCase().replace(/[^a-z0-9]/g, '').substring(0, 40);
+      const platforms = [opp.market1.platform, opp.market2.platform].sort().join('-');
+      const priceKey = Math.round(opp.priceDiffPct * 10); // Round to 0.1% precision
+      const key = `${platforms}|${q1}|${opp.type}|${priceKey}`;
+
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   }
 
   /**
@@ -137,35 +193,53 @@ export class CrossPlatformArbitrage {
         const buyNoExpensive = expensiveOutcome.noAsk;
 
         if (buyYesCheap + buyNoExpensive < 1) {
-          const profit = 1 - (buyYesCheap + buyNoExpensive);
-          opportunities.push({
-            market1: cheapMarket,
-            market2: expensiveMarket,
-            outcome1: cheapOutcome,
-            outcome2: expensiveOutcome,
-            type: 'arbitrage',
-            description: `Buy YES on ${cheapMarket.platform} @ ${buyYesCheap.toFixed(3)}, Buy NO on ${expensiveMarket.platform} @ ${buyNoExpensive.toFixed(3)}`,
-            priceDiff,
-            priceDiffPct,
-            potentialProfit: profit,
-            profitPct: (profit / (buyYesCheap + buyNoExpensive)) * 100,
-            confidence: match.confidence,
-            timestamp: new Date(),
-          });
+          const grossProfit = 1 - (buyYesCheap + buyNoExpensive);
+
+          // Calculate fees for each platform
+          const fee1 = calculateFee(cheapMarket.platform, buyYesCheap);
+          const fee2 = calculateFee(expensiveMarket.platform, buyNoExpensive);
+          const totalFees = fee1 + fee2;
+
+          // Net profit after fees
+          const netProfit = grossProfit - totalFees;
+
+          // Only report if still profitable after fees
+          if (netProfit > 0) {
+            opportunities.push({
+              market1: cheapMarket,
+              market2: expensiveMarket,
+              outcome1: cheapOutcome,
+              outcome2: expensiveOutcome,
+              type: 'arbitrage',
+              description: `Buy YES on ${cheapMarket.platform} @ ${buyYesCheap.toFixed(3)}, Buy NO on ${expensiveMarket.platform} @ ${buyNoExpensive.toFixed(3)} (fees: ${(totalFees * 100).toFixed(2)}%)`,
+              priceDiff,
+              priceDiffPct,
+              potentialProfit: netProfit,
+              profitPct: (netProfit / (buyYesCheap + buyNoExpensive)) * 100,
+              confidence: match.confidence,
+              timestamp: new Date(),
+            });
+          }
         }
 
         // Price discrepancy opportunity (not pure arbitrage but tradeable)
+        // Calculate fees if you were to trade on both platforms
+        const discFee1 = calculateFee(cheapMarket.platform, cheapPrice);
+        const discFee2 = calculateFee(expensiveMarket.platform, expensivePrice);
+        const discTotalFees = discFee1 + discFee2;
+        const netPriceDiff = priceDiff - discTotalFees;
+
         opportunities.push({
           market1: cheapMarket,
           market2: expensiveMarket,
           outcome1: cheapOutcome,
           outcome2: expensiveOutcome,
           type: 'price_discrepancy',
-          description: `${cheapMarket.platform} YES @ ${cheapPrice.toFixed(3)} vs ${expensiveMarket.platform} YES @ ${expensivePrice.toFixed(3)}`,
+          description: `${cheapMarket.platform} YES @ ${cheapPrice.toFixed(3)} vs ${expensiveMarket.platform} YES @ ${expensivePrice.toFixed(3)} (fees: ${(discTotalFees * 100).toFixed(2)}%)`,
           priceDiff,
           priceDiffPct,
-          potentialProfit: priceDiff,
-          profitPct: priceDiffPct,
+          potentialProfit: Math.max(0, netPriceDiff), // Net profit after fees
+          profitPct: netPriceDiff > 0 ? (netPriceDiff / cheapPrice) * 100 : 0,
           confidence: match.confidence,
           timestamp: new Date(),
         });

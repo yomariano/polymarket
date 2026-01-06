@@ -1,20 +1,74 @@
 import { CrossPlatformArbitrage } from './strategies/cross-platform';
 import { CrossPlatformOpportunity } from './types/platforms';
 import { logger } from './utils/logger';
+import * as fs from 'fs';
+import * as path from 'path';
 
-async function runCrossPlatformScan(): Promise<void> {
+const LOG_FILE = path.join(__dirname, '..', 'opportunities.log');
+
+/**
+ * Log opportunities to file
+ */
+function logOpportunitiesToFile(opportunities: CrossPlatformOpportunity[], scanNumber: number): void {
+  const timestamp = new Date().toISOString();
+  const arbitrageOpps = opportunities.filter(o => o.type === 'arbitrage');
+  const highConfidenceDisc = opportunities.filter(o => o.type === 'price_discrepancy' && o.confidence >= 0.7);
+
+  // Only log if we find something interesting
+  if (arbitrageOpps.length === 0 && highConfidenceDisc.length === 0) {
+    return;
+  }
+
+  let logEntry = `\n${'='.repeat(80)}\n`;
+  logEntry += `🚨 OPPORTUNITIES FOUND - Scan #${scanNumber} at ${timestamp}\n`;
+  logEntry += `${'='.repeat(80)}\n`;
+
+  if (arbitrageOpps.length > 0) {
+    logEntry += `\n🎯 ARBITRAGE OPPORTUNITIES (${arbitrageOpps.length}):\n`;
+    logEntry += `-`.repeat(60) + '\n';
+    for (const opp of arbitrageOpps) {
+      logEntry += `  Market 1: [${opp.market1.platform}] ${opp.market1.question}\n`;
+      logEntry += `  Market 2: [${opp.market2.platform}] ${opp.market2.question}\n`;
+      logEntry += `  Strategy: ${opp.description}\n`;
+      logEntry += `  NET PROFIT: $${opp.potentialProfit.toFixed(4)} (${opp.profitPct.toFixed(2)}%)\n`;
+      logEntry += `  Confidence: ${(opp.confidence * 100).toFixed(0)}%\n`;
+      logEntry += `  URLs:\n`;
+      logEntry += `    - ${opp.market1.url}\n`;
+      logEntry += `    - ${opp.market2.url}\n`;
+      logEntry += '\n';
+    }
+  }
+
+  if (highConfidenceDisc.length > 0) {
+    logEntry += `\n📊 HIGH-CONFIDENCE DISCREPANCIES (${highConfidenceDisc.length}):\n`;
+    logEntry += `-`.repeat(60) + '\n';
+    for (const opp of highConfidenceDisc.slice(0, 10)) { // Top 10
+      logEntry += `  [${opp.market1.platform} vs ${opp.market2.platform}] ${opp.priceDiffPct.toFixed(1)}% diff\n`;
+      logEntry += `  ${opp.market1.question.substring(0, 70)}...\n`;
+      logEntry += `  ${opp.description}\n`;
+      logEntry += `  Confidence: ${(opp.confidence * 100).toFixed(0)}%\n`;
+      logEntry += '\n';
+    }
+  }
+
+  // Append to log file
+  fs.appendFileSync(LOG_FILE, logEntry);
+  console.log(`\n📝 Logged ${arbitrageOpps.length} arbitrage + ${highConfidenceDisc.length} high-confidence opportunities to ${LOG_FILE}`);
+}
+
+async function runCrossPlatformScan(): Promise<CrossPlatformOpportunity[]> {
   console.log('='.repeat(70));
   console.log('CROSS-PLATFORM ARBITRAGE SCANNER');
   console.log('='.repeat(70));
   console.log(`Started at: ${new Date().toISOString()}`);
   console.log('');
-  console.log('Platforms: Polymarket, Kalshi, PredictIt');
+  console.log('Platforms: Polymarket, Kalshi, Myriad');
   console.log('');
 
   const scanner = new CrossPlatformArbitrage({
     minPriceDiscrepancy: 0.02,  // 2% minimum difference
     minConfidence: 0.5,          // 50% match confidence
-    platforms: ['polymarket', 'kalshi', 'predictit'],
+    platforms: ['polymarket', 'kalshi', 'myriad'],
   });
 
   console.log('Fetching markets from all platforms...');
@@ -61,27 +115,44 @@ async function runCrossPlatformScan(): Promise<void> {
     console.log(`📊 PRICE DISCREPANCIES: ${discrepancyOpps.length}`);
     console.log('-'.repeat(70));
 
-    // Group by price difference
-    const significantDisc = discrepancyOpps.filter(o => o.priceDiffPct >= 5);
-    const moderateDisc = discrepancyOpps.filter(o => o.priceDiffPct >= 2 && o.priceDiffPct < 5);
-
-    if (significantDisc.length > 0) {
-      console.log(`\nSignificant (>5% diff): ${significantDisc.length}`);
-      significantDisc.slice(0, 5).forEach((opp, i) => {
-        console.log(`  ${i + 1}. ${opp.market1.platform} vs ${opp.market2.platform}: ${opp.priceDiffPct.toFixed(1)}% diff`);
-        console.log(`     ${opp.market1.question.substring(0, 50)}...`);
-        console.log(`     ${opp.description}`);
-        console.log(`     Match confidence: ${(opp.confidence * 100).toFixed(0)}%`);
-        console.log('');
-      });
+    // Group by platform pair for variety
+    const byPlatformPair: Record<string, typeof discrepancyOpps> = {};
+    for (const opp of discrepancyOpps) {
+      const key = `${opp.market1.platform} vs ${opp.market2.platform}`;
+      if (!byPlatformPair[key]) byPlatformPair[key] = [];
+      byPlatformPair[key].push(opp);
     }
 
-    if (moderateDisc.length > 0) {
-      console.log(`\nModerate (2-5% diff): ${moderateDisc.length}`);
-      moderateDisc.slice(0, 3).forEach((opp, i) => {
-        console.log(`  ${i + 1}. ${opp.market1.platform} vs ${opp.market2.platform}: ${opp.priceDiffPct.toFixed(1)}% diff`);
-        console.log(`     ${opp.market1.question.substring(0, 50)}...`);
-      });
+    // Show results by platform pair
+    for (const [pair, opps] of Object.entries(byPlatformPair)) {
+      console.log(`\n📌 ${pair.toUpperCase()}: ${opps.length} discrepancies`);
+
+      // Show top 10 with variety (skip similar questions)
+      const seenQuestions = new Set<string>();
+      let shown = 0;
+      for (const opp of opps) {
+        const shortQ = opp.market1.question.substring(0, 30).toLowerCase();
+        if (seenQuestions.has(shortQ)) continue;
+        seenQuestions.add(shortQ);
+
+        if (shown >= 10) break;
+        shown++;
+
+        console.log(`  ${shown}. ${opp.priceDiffPct.toFixed(1)}% diff | Confidence: ${(opp.confidence * 100).toFixed(0)}%`);
+        console.log(`     ${opp.market1.question.substring(0, 60)}...`);
+        console.log(`     ${opp.description}`);
+      }
+    }
+
+    // Summary by category
+    const byCategory: Record<string, number> = {};
+    for (const opp of discrepancyOpps) {
+      const cat = opp.market1.category || 'other';
+      byCategory[cat] = (byCategory[cat] || 0) + 1;
+    }
+    console.log('\n📊 BY CATEGORY:');
+    for (const [cat, count] of Object.entries(byCategory).sort((a, b) => b[1] - a[1])) {
+      console.log(`   ${cat}: ${count}`);
     }
   } else {
     console.log('📊 No significant price discrepancies found');
@@ -113,14 +184,22 @@ async function runCrossPlatformScan(): Promise<void> {
   }
 
   console.log('='.repeat(70));
+  return opportunities;
 }
 
 // Continuous mode
 async function runContinuous(intervalMs: number = 60000): Promise<void> {
   console.log('Starting continuous cross-platform scan...');
   console.log(`Scan interval: ${intervalMs / 1000}s`);
+  console.log(`Logging opportunities to: ${LOG_FILE}`);
   console.log('Press Ctrl+C to stop');
   console.log('');
+
+  // Initialize log file
+  fs.appendFileSync(LOG_FILE, `\n\n${'#'.repeat(80)}\n`);
+  fs.appendFileSync(LOG_FILE, `# CONTINUOUS SCAN STARTED: ${new Date().toISOString()}\n`);
+  fs.appendFileSync(LOG_FILE, `# Interval: ${intervalMs / 1000}s\n`);
+  fs.appendFileSync(LOG_FILE, `${'#'.repeat(80)}\n`);
 
   let scanCount = 0;
 
@@ -130,7 +209,15 @@ async function runContinuous(intervalMs: number = 60000): Promise<void> {
     console.log(`SCAN #${scanCount} - ${new Date().toISOString()}`);
     console.log('='.repeat(70));
 
-    await runCrossPlatformScan();
+    try {
+      const opportunities = await runCrossPlatformScan();
+
+      // Log any interesting opportunities to file
+      logOpportunitiesToFile(opportunities, scanCount);
+    } catch (error: any) {
+      console.error(`Scan #${scanCount} failed:`, error.message);
+      fs.appendFileSync(LOG_FILE, `\n❌ Scan #${scanCount} FAILED at ${new Date().toISOString()}: ${error.message}\n`);
+    }
 
     console.log(`\nNext scan in ${intervalMs / 1000}s...`);
     await new Promise(resolve => setTimeout(resolve, intervalMs));

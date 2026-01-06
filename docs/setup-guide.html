@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Polymarket Arbitrage Bot - Setup Guide</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            line-height: 1.6;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 40px 20px;
+            color: #333;
+            background: #fff;
+        }
+        h1 {
+            color: #1a1a2e;
+            border-bottom: 3px solid #4361ee;
+            padding-bottom: 10px;
+            font-size: 2.2em;
+        }
+        h2 {
+            color: #4361ee;
+            margin-top: 40px;
+            border-bottom: 2px solid #e0e0e0;
+            padding-bottom: 8px;
+        }
+        h3 {
+            color: #1a1a2e;
+            margin-top: 25px;
+        }
+        h4 {
+            color: #4361ee;
+            margin-top: 20px;
+        }
+        code {
+            background: #f4f4f4;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'Monaco', 'Consolas', monospace;
+            font-size: 0.9em;
+        }
+        pre {
+            background: #1a1a2e;
+            color: #e0e0e0;
+            padding: 20px;
+            border-radius: 8px;
+            overflow-x: auto;
+            font-size: 0.85em;
+        }
+        pre code {
+            background: none;
+            padding: 0;
+            color: inherit;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 12px;
+            text-align: left;
+        }
+        th {
+            background: #4361ee;
+            color: white;
+        }
+        tr:nth-child(even) {
+            background: #f9f9f9;
+        }
+        .warning {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 0 8px 8px 0;
+        }
+        .danger {
+            background: #f8d7da;
+            border-left: 4px solid #dc3545;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 0 8px 8px 0;
+        }
+        .success {
+            background: #d4edda;
+            border-left: 4px solid #28a745;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 0 8px 8px 0;
+        }
+        .info {
+            background: #e7f3ff;
+            border-left: 4px solid #4361ee;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 0 8px 8px 0;
+        }
+        hr {
+            border: none;
+            border-top: 2px solid #e0e0e0;
+            margin: 40px 0;
+        }
+        ol, ul {
+            padding-left: 25px;
+        }
+        li {
+            margin: 8px 0;
+        }
+        a {
+            color: #4361ee;
+            text-decoration: none;
+        }
+        a:hover {
+            text-decoration: underline;
+        }
+        .page-break {
+            page-break-before: always;
+        }
+        @media print {
+            body {
+                padding: 20px;
+            }
+            pre {
+                white-space: pre-wrap;
+                word-wrap: break-word;
+            }
+            .page-break {
+                page-break-before: always;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<h1>Polymarket Cross-Platform Arbitrage Bot</h1>
+<p><strong>Setup Guide for Polymarket, Kalshi, and PredictIt</strong></p>
+
+<div class="info">
+    <strong>What This Bot Does:</strong> Scans prediction markets across multiple platforms to find price discrepancies and arbitrage opportunities.
+</div>
+
+<h2>Quick Start</h2>
+<pre><code># Install dependencies
+npm install
+
+# Run paper trading scan (Polymarket only)
+npm run paper
+
+# Run cross-platform scan
+npm run cross
+
+# Run continuous monitoring (every 60 seconds)
+npm run cross:continuous</code></pre>
+
+<hr>
+
+<h1 class="page-break">Platform 1: Polymarket Setup</h1>
+<p><em>Crypto-Based | Uses USDC on Polygon Blockchain</em></p>
+
+<h3>Requirements</h3>
+<ul>
+    <li>Crypto wallet (MetaMask, Coinbase Wallet, or email login)</li>
+    <li>USDC on Polygon network</li>
+    <li>No KYC required for most regions</li>
+</ul>
+
+<h3>Step 1: Create/Connect Wallet</h3>
+<ol>
+    <li>Go to <a href="https://polymarket.com">polymarket.com</a></li>
+    <li>Click <strong>"Log In"</strong> in the top right</li>
+    <li>Choose your login method:
+        <ul>
+            <li><strong>Email</strong> (easiest): Creates a custodial wallet for you</li>
+            <li><strong>Wallet</strong>: Connect MetaMask, Coinbase Wallet, or WalletConnect</li>
+        </ul>
+    </li>
+</ol>
+
+<h3>Step 2: Fund Your Account</h3>
+
+<h4>Option A - Credit/Debit Card (Fastest, ~3% fee)</h4>
+<ol>
+    <li>Click your profile icon &rarr; <strong>"Deposit"</strong></li>
+    <li>Select <strong>"Card"</strong> payment method</li>
+    <li>Enter amount and complete purchase</li>
+    <li>USDC arrives instantly</li>
+</ol>
+
+<h4>Option B - Crypto Transfer (Cheapest)</h4>
+<ol>
+    <li>Buy USDC on an exchange (Coinbase, Kraken, Binance)</li>
+    <li>Click profile &rarr; <strong>"Deposit"</strong> &rarr; <strong>"Crypto"</strong></li>
+    <li>Copy your Polygon wallet address</li>
+    <li>Withdraw USDC from exchange to this address</li>
+    <li><strong>IMPORTANT</strong>: Select <strong>"Polygon"</strong> network, NOT Ethereum!</li>
+    <li>Funds arrive in 5-15 minutes</li>
+</ol>
+
+<h3>Step 3: Generate API Keys</h3>
+<ol>
+    <li>Click your profile icon &rarr; <strong>"Settings"</strong></li>
+    <li>Scroll to <strong>"API Keys"</strong> section</li>
+    <li>Click <strong>"Create API Key"</strong></li>
+    <li>Set a passphrase (save this!)</li>
+    <li>Copy and save: API Key, API Secret, Passphrase</li>
+</ol>
+
+<h3>Step 4: Export Private Key</h3>
+<p><strong>For MetaMask:</strong></p>
+<ol>
+    <li>Open MetaMask extension</li>
+    <li>Click the three dots menu &rarr; <strong>"Account Details"</strong></li>
+    <li>Click <strong>"Show Private Key"</strong></li>
+    <li>Enter your MetaMask password</li>
+    <li>Copy the 64-character hex string</li>
+</ol>
+
+<div class="danger">
+    <strong>SECURITY WARNING:</strong> Never share your private key! Anyone with this key can steal all your funds.
+</div>
+
+<h3>Step 5: Configure Bot</h3>
+<p>Add to your <code>.env</code> file:</p>
+<pre><code>POLYMARKET_API_URL=https://clob.polymarket.com
+POLYMARKET_GAMMA_API_URL=https://gamma-api.polymarket.com
+PRIVATE_KEY=your_64_character_private_key_no_0x_prefix
+WALLET_ADDRESS=0xYourWalletAddress
+POLYMARKET_API_KEY=your_api_key
+POLYMARKET_API_SECRET=your_api_secret
+POLYMARKET_PASSPHRASE=your_passphrase</code></pre>
+
+<h3>Polymarket Fees</h3>
+<table>
+    <tr><th>Fee Type</th><th>Amount</th></tr>
+    <tr><td>Trading Fee</td><td>0% (subsidized)</td></tr>
+    <tr><td>Gas Fees</td><td>~$0.001-0.01 per tx</td></tr>
+    <tr><td>Deposit (Card)</td><td>~3%</td></tr>
+    <tr><td>Deposit (Crypto)</td><td>Free</td></tr>
+    <tr><td>Withdrawal</td><td>Gas only (~$0.01)</td></tr>
+</table>
+
+<hr>
+
+<h1 class="page-break">Platform 2: Kalshi Setup</h1>
+<p><em>US Regulated | CFTC-Regulated Exchange | Uses USD</em></p>
+
+<div class="warning">
+    <strong>Important:</strong> Kalshi requires US residency or citizenship.
+</div>
+
+<h3>Requirements</h3>
+<ul>
+    <li><strong>US residency or citizenship</strong> (required)</li>
+    <li>Valid government-issued ID</li>
+    <li>US bank account</li>
+    <li>Must be 18+ years old</li>
+</ul>
+
+<h3>Step 1: Create Account</h3>
+<ol>
+    <li>Go to <a href="https://kalshi.com">kalshi.com</a></li>
+    <li>Click <strong>"Get Started"</strong> or <strong>"Sign Up"</strong></li>
+    <li>Enter your email address</li>
+    <li>Create a strong password</li>
+    <li>Verify your email</li>
+</ol>
+
+<h3>Step 2: Complete KYC Verification</h3>
+<ol>
+    <li>Log in and click <strong>"Verify Identity"</strong></li>
+    <li>Enter personal information:
+        <ul>
+            <li>Full legal name</li>
+            <li>Date of birth</li>
+            <li>Social Security Number (last 4 digits or full)</li>
+            <li>Current address</li>
+        </ul>
+    </li>
+    <li>Upload government ID:
+        <ul>
+            <li>Driver's license, OR</li>
+            <li>Passport, OR</li>
+            <li>State ID</li>
+        </ul>
+    </li>
+    <li>Take a selfie for facial verification</li>
+    <li>Wait for approval (usually 1-2 business days)</li>
+</ol>
+
+<h3>Step 3: Fund Your Account</h3>
+<ol>
+    <li>Go to <strong>Account</strong> &rarr; <strong>"Deposit"</strong></li>
+    <li>Click <strong>"Link Bank Account"</strong></li>
+    <li>Connect via Plaid (secure bank linking)</li>
+    <li>Choose deposit amount</li>
+    <li>Confirm ACH transfer</li>
+</ol>
+
+<table>
+    <tr><th>Funding Method</th><th>Time</th><th>Fee</th></tr>
+    <tr><td>ACH Transfer</td><td>1-3 business days</td><td>Free</td></tr>
+    <tr><td>Wire Transfer</td><td>Same day</td><td>$25</td></tr>
+</table>
+
+<h3>Step 4: Generate API Keys</h3>
+<ol>
+    <li>Go to <strong>Account Settings</strong> &rarr; <strong>"API"</strong></li>
+    <li>Click <strong>"Generate API Key"</strong></li>
+    <li>Set permissions: Read and Trade</li>
+    <li>Copy and save: API Key, API Secret</li>
+</ol>
+
+<h3>Step 5: Configure Bot</h3>
+<pre><code>KALSHI_API_KEY=your_kalshi_api_key
+KALSHI_API_SECRET=your_kalshi_api_secret</code></pre>
+
+<h3>Kalshi Fees</h3>
+<table>
+    <tr><th>Fee Type</th><th>Amount</th></tr>
+    <tr><td>Trading Fee</td><td>0% (promotional)</td></tr>
+    <tr><td>Deposit (ACH)</td><td>Free</td></tr>
+    <tr><td>Withdrawal</td><td>Free</td></tr>
+</table>
+
+<hr>
+
+<h1 class="page-break">Platform 3: PredictIt Setup</h1>
+<p><em>Academic Market | CFTC No-Action Letter</em></p>
+
+<div class="warning">
+    <strong>Note:</strong> PredictIt is winding down some operations and has trading limits.
+</div>
+
+<h3>Requirements</h3>
+<ul>
+    <li>Must be 18+ years old</li>
+    <li>Valid email address</li>
+    <li>Payment method (credit card or bank account)</li>
+    <li>Accepts international users (with limitations)</li>
+</ul>
+
+<h3>Step 1: Create Account</h3>
+<ol>
+    <li>Go to <a href="https://predictit.org">predictit.org</a></li>
+    <li>Click <strong>"Join Now"</strong></li>
+    <li>Enter email and create password</li>
+    <li>Accept terms of service</li>
+    <li>Verify your email address</li>
+</ol>
+
+<h3>Step 2: Complete Verification</h3>
+<ol>
+    <li>Log in to your account</li>
+    <li>Go to <strong>"My Account"</strong> &rarr; <strong>"Profile"</strong></li>
+    <li>Enter: Full name, Date of birth, Address</li>
+    <li>If prompted, upload ID verification</li>
+</ol>
+
+<h3>Step 3: Fund Your Account</h3>
+<ol>
+    <li>Go to <strong>"My Account"</strong> &rarr; <strong>"Add Funds"</strong></li>
+    <li>Choose payment method:
+        <ul>
+            <li><strong>Credit/Debit Card</strong>: Instant deposit</li>
+            <li><strong>Bank Account (ACH)</strong>: 3-5 business days</li>
+        </ul>
+    </li>
+    <li>Minimum deposit: $5</li>
+</ol>
+
+<h3>Step 4: API Access</h3>
+<div class="info">
+    PredictIt has a public API for market data. No API keys required. This bot uses PredictIt in <strong>read-only mode</strong> (market data only, no trade execution).
+</div>
+
+<h3>PredictIt Fees</h3>
+<table>
+    <tr><th>Fee Type</th><th>Amount</th></tr>
+    <tr><td>Trading Fee</td><td>10% of profits</td></tr>
+    <tr><td>Withdrawal Fee</td><td>5% of amount</td></tr>
+    <tr><td>Deposit</td><td>Free</td></tr>
+</table>
+
+<h3>PredictIt Limitations</h3>
+<ul>
+    <li>Maximum $850 investment per contract</li>
+    <li>Limited shares available per market</li>
+    <li>Platform is winding down some operations</li>
+</ul>
+
+<hr>
+
+<h1 class="page-break">Bot Configuration</h1>
+
+<h3>Create Your Configuration File</h3>
+<pre><code># Navigate to bot directory
+cd /home/git/polymarket-arbitrage-bot
+
+# Copy example configuration
+cp .env.example .env
+
+# Edit with your credentials
+nano .env</code></pre>
+
+<h3>Essential Settings</h3>
+<pre><code># TRADING MODE
+# Keep 'true' until ready for real trading!
+DRY_RUN=true
+
+# RISK SETTINGS
+MIN_PROFIT_THRESHOLD=0.02   # Minimum profit to execute (dollars)
+MAX_POSITION_SIZE=100       # Maximum per trade (dollars)
+
+# CROSS-PLATFORM SETTINGS
+MIN_PRICE_DISCREPANCY=0.02  # 2% minimum difference
+MIN_MATCH_CONFIDENCE=0.5    # 50% confidence threshold
+
+# Platforms to scan
+ENABLED_PLATFORMS=polymarket,kalshi,predictit</code></pre>
+
+<h3>Running the Bot</h3>
+<table>
+    <tr><th>Command</th><th>Description</th></tr>
+    <tr><td><code>npm run paper</code></td><td>Paper trading (Polymarket only)</td></tr>
+    <tr><td><code>npm run cross</code></td><td>Single cross-platform scan</td></tr>
+    <tr><td><code>npm run cross:continuous</code></td><td>Continuous monitoring</td></tr>
+    <tr><td><code>npm run dev</code></td><td>Development mode</td></tr>
+    <tr><td><code>npm run build</code></td><td>Build for production</td></tr>
+</table>
+
+<hr>
+
+<h1 class="page-break">Risk Warnings</h1>
+
+<div class="danger">
+    <h3>Financial Risks</h3>
+    <ul>
+        <li><strong>Market Risk</strong>: Prices can move before trades execute</li>
+        <li><strong>Execution Risk</strong>: One leg may fail while other succeeds</li>
+        <li><strong>Liquidity Risk</strong>: May not exit at desired prices</li>
+        <li><strong>Platform Risk</strong>: Exchanges can have outages or fail</li>
+    </ul>
+</div>
+
+<div class="warning">
+    <h3>Technical Risks</h3>
+    <ul>
+        <li><strong>Latency</strong>: Professional traders have &lt;5ms; this bot has 50-70ms</li>
+        <li><strong>Matching Errors</strong>: Similar markets may have different resolution criteria</li>
+        <li><strong>API Changes</strong>: Platforms can change APIs without notice</li>
+    </ul>
+</div>
+
+<div class="info">
+    <h3>Legal Considerations</h3>
+    <ul>
+        <li><strong>Kalshi</strong>: US residents only</li>
+        <li><strong>PredictIt</strong>: Operating under regulatory uncertainty</li>
+        <li><strong>Polymarket</strong>: Check local crypto/gambling laws</li>
+    </ul>
+</div>
+
+<h3>Best Practices</h3>
+<div class="success">
+    <ol>
+        <li>Start with small amounts ($50-100)</li>
+        <li>Use paper trading extensively before going live</li>
+        <li>Never invest more than you can afford to lose</li>
+        <li>Monitor the bot actively - don't run unattended initially</li>
+        <li>Keep API keys secure and never share them</li>
+    </ol>
+</div>
+
+<hr>
+
+<h2>Disclaimer</h2>
+<p><strong>This software is for educational purposes only.</strong></p>
+<p>Trading prediction markets involves substantial risk of loss. Past performance does not guarantee future results. The authors are not responsible for any financial losses incurred while using this software.</p>
+<p>Always do your own research, start with small amounts, understand all risks, and comply with local laws.</p>
+
+<hr>
+
+<h2>Resources</h2>
+<ul>
+    <li>Polymarket Documentation: <a href="https://docs.polymarket.com">docs.polymarket.com</a></li>
+    <li>Kalshi API: <a href="https://trading-api.readme.io">trading-api.readme.io</a></li>
+    <li>PredictIt API: <a href="https://www.predictit.org/api/marketdata/all">predictit.org/api/marketdata/all</a></li>
+</ul>
+
+<p style="text-align: center; margin-top: 50px; color: #666;">
+    <em>To save as PDF: Print this page (Ctrl+P / Cmd+P) and select "Save as PDF"</em>
+</p>
+
+</body>
+</html>

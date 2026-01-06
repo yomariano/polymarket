@@ -1,4 +1,4 @@
-export type Platform = 'polymarket' | 'kalshi' | 'predictit';
+export type Platform = 'polymarket' | 'kalshi' | 'myriad';
 
 export interface NormalizedMarket {
   platform: Platform;
