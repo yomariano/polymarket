@@ -7,6 +7,9 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "dev": "ts-node src/index.ts",
+    "paper": "ts-node src/paper-trade.ts",
+    "latency": "ts-node src/test-latency.ts",
+    "single": "ts-node src/index.ts --single",
     "watch": "tsc -w"
   },
   "keywords": [
